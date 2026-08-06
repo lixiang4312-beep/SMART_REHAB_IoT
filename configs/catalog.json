@@ -1,0 +1,26 @@
+{
+  "host": "0.0.0.0",
+  "port": 8090,
+  "setting": {
+    "platformId": "smart_rehab_01",
+    "patientId": "patient_001",
+    "mqtt": {
+      "broker": "localhost",
+      "port": 1883
+    },
+    "thresholds": {
+      "fever_c": 38.0,
+      "inactivity_motion_threshold": 20,
+      "awakening_motion_threshold": 8
+    },
+    "medication_schedule": ["08:00", "20:00"],
+    "sleep_window": {
+      "start": "22:00",
+      "end": "07:00"
+    },
+    "notification": {
+      "language": "en",
+      "telegram_enabled": false
+    }
+  }
+}
