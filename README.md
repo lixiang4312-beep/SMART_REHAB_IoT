@@ -4,7 +4,7 @@ This project implements the code side of the smart rehabilitation proposal. It i
 
 The architecture keeps the same core pattern:
 
-- Home Catalog for REST-based service/device registration.
+- System Catalog for REST-based service/device registration.
 - MQTT broker for runtime sensor streams, summaries, alerts, and reminders.
 - Raspberry Pi connector for simulated sensor data.
 - Independent controller microservices.
@@ -16,7 +16,7 @@ The architecture keeps the same core pattern:
 
 ```text
 SMART-REHAB-IOT/
-  catalog/                 Home Catalog REST service
+  catalog/                 System Catalog REST service
   connector/               Raspberry Pi connector and virtual sensors
   control/                 Vital signs, activity, sleep, medication, reminders
   adapter/                 ThingSpeak/local time-series adapter
@@ -68,7 +68,7 @@ mosquitto_sub -h localhost -t '/rehab/patient_001/#' -v
 
 ## Service startup order
 
-1. Home Catalog
+1. System Catalog
 2. ThingSpeak Adapter
 3. Controllers
 4. Reminder Scheduler
@@ -79,7 +79,7 @@ mosquitto_sub -h localhost -t '/rehab/patient_001/#' -v
 ## Run services manually
 
 ```bash
-python3 -m catalog.home_catalog --config configs/catalog.json
+python3 -m catalog.system_catalog --config configs/catalog.json
 python3 -m adapter.thingspeak_adapter --config configs/thingspeak.json
 python3 -m control.vital_signs_controller --config configs/controllers.json
 python3 -m control.activity_controller --config configs/controllers.json

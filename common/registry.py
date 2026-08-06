@@ -5,7 +5,7 @@ import requests
 
 
 class RegistryClient:
-    """REST client used by services and connectors to talk to Home Catalog."""
+    """REST client used by services and connectors to talk to System Catalog."""
 
     def __init__(self, catalog_url: str):
         self.catalog_url = catalog_url.rstrip("/")

@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 Write-Host "Starting Smart Rehabilitation IoT demo services..."
 Write-Host "Make sure Mosquitto is running on localhost:1883 first."
 
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$PSScriptRoot\..'; python -m catalog.home_catalog --config configs/catalog.json"
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$PSScriptRoot\..'; python -m catalog.system_catalog --config configs/catalog.json"
 Start-Sleep -Seconds 1
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$PSScriptRoot\..'; python -m adapter.thingspeak_adapter --config configs/thingspeak.json"
 Start-Sleep -Seconds 1

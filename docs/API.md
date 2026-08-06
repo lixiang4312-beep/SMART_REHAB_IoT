@@ -1,6 +1,6 @@
 # REST API
 
-## Home Catalog
+## System Catalog
 
 Base URL: `http://127.0.0.1:8090`
 

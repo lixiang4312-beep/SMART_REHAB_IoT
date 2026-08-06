@@ -36,7 +36,7 @@ def wait_for(url, timeout=10):
 
 def main():
     catalog = subprocess.Popen(
-        [PYTHON, "-m", "catalog.home_catalog", "--config", "configs/catalog.json"],
+        [PYTHON, "-m", "catalog.system_catalog", "--config", "configs/catalog.json"],
         cwd=ROOT,
     )
     try:

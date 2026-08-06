@@ -9,7 +9,7 @@ echo "This script assumes Mosquitto is running on localhost:1883."
 
 trap 'echo "Stopping Smart Rehab services..."; jobs -p | xargs -r kill' EXIT
 
-python3 -m catalog.home_catalog --config configs/catalog.json &
+python3 -m catalog.system_catalog --config configs/catalog.json &
 sleep 1
 python3 -m adapter.thingspeak_adapter --config configs/thingspeak.json &
 sleep 1

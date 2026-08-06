@@ -27,7 +27,7 @@ This project follows the same pattern as the previous Smart Museum IoT project, 
 
 | Service | Protocols | Responsibility |
 |---|---|---|
-| Home Catalog | REST | Register devices/services and provide settings |
+| System Catalog | REST | Register devices/services and provide settings |
 | Raspberry Pi Connector | REST + MQTT | Register virtual sensors and publish simulated data |
 | Vital Signs Controller | REST + MQTT | Detect fever from temperature stream |
 | Activity Controller | REST + MQTT | Detect prolonged inactivity |
