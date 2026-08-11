@@ -84,7 +84,7 @@ class VitalSignsController:
         #
         # Unit: degrees Celsius per minute.
         # ------------------------------------------------------------
-        current_time = time.time()
+        current_time = float(payload.get("timestamp", time.time()))
         rate_of_change = 0.0
 
         if (
