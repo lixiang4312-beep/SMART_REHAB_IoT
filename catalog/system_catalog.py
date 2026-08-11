@@ -40,8 +40,11 @@ class CatalogState:
         
         # Merge V0.7 configs into the main setting dictionary if not explicitly provided in json
         for key, value in v07_required_configs.items():
-            if key not in self.setting:
-                self.setting[key] = value
+    	    if key not in self.setting:
+        	    self.setting[key] = value
+    	    elif isinstance(value, dict) and isinstance(self.setting[key], dict):
+        	    for sub_key, sub_value in value.items():
+            		    self.setting[key].setdefault(sub_key, sub_value)
 
     def register(self, item: Dict) -> Dict:
         kind = item.get("registerType")
