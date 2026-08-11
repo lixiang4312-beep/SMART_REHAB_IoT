@@ -57,16 +57,34 @@ class ThingSpeakAdapter:
             print(f"[thingspeak] upload failed: {exc}")
 
     def map_fields(self, topic, payload):
+        """
+        V0.7 IMPLEMENTATION: Enhanced Field Mapping for ThingSpeak Visualization.
+        Field 1: Temperature (Moving Average)
+        Field 2: Activity Motion Total
+        Field 3: Sleep Quality Score
+        Field 4: Medication Adherence Rate (%)
+        Field 5: Sleep Duration (Hours)
+        Field 6: Rapid Temperature Rise Rate (C/min)
+        """
+        fields = {}
         if "temperature" in topic:
-            return {"field1": payload.get("moving_average_c", payload.get("temperature_c", ""))}
-        if "activity" in topic:
-            return {"field2": payload.get("motion_total", "")}
-        if "sleep" in topic:
-            return {"field3": payload.get("sleep_quality_score", "")}
-        if "medication" in topic:
-            status = payload.get("status", "")
-            return {"field4": 1 if status == "on_time" else 0}
-        return {}
+            fields["field1"] = payload.get("moving_average_c", payload.get("temperature_c", ""))
+            if "rate_of_change_c_per_min" in payload:
+                fields["field6"] = payload.get("rate_of_change_c_per_min")
+        elif "activity" in topic:
+            fields["field2"] = payload.get("motion_total", "")
+        elif "sleep" in topic:
+            fields["field3"] = payload.get("sleep_quality_score", "")
+            if "sleep_duration_hours" in payload:
+                fields["field5"] = payload.get("sleep_duration_hours")
+        elif "medication" in topic:
+            # Map adherence rate percent if available, otherwise fall back to status indicator
+            if "adherence_rate_percent" in payload:
+                fields["field4"] = payload.get("adherence_rate_percent")
+            else:
+                status = payload.get("status", "")
+                fields["field4"] = 1 if status == "on_time" else 0
+        return fields
 
     def make_handler(self):
         adapter = self
