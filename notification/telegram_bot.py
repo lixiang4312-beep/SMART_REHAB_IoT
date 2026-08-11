@@ -12,28 +12,17 @@ from common.registry import RegistryClient
 class TelegramNotifier:
     def __init__(self, config_path: str):
         self.config = load_json(config_path)
-        self.registry = RegistryClient(
-            self.config["catalog_url"]
-        )
+        self.registry = RegistryClient(self.config["catalog_url"])
 
-        # Fallback notification preferences.
-        # These are updated from System Catalog at startup.
-        self.language = "en"
         self.telegram_enabled = True
-        self.summary_reports_enabled = True
-        self.thresholds = {}
-
-        # Used to avoid duplicate delivery when the same
-        # event arrives from both an alert topic and the
-        # Reminder Scheduler.
+        self.language = "en"
         self.recent_messages = {}
 
-        mqtt_conf = self.config["mqtt"]
-
+        mqtt = self.config["mqtt"]
         self.client = MQTTClient(
             "telegram_notifier",
-            mqtt_conf["broker"],
-            mqtt_conf["port"],
+            mqtt["broker"],
+            mqtt["port"],
             self.notify,
         )
 
@@ -43,37 +32,21 @@ class TelegramNotifier:
             "id": "telegram_notifier",
             "type": "telegram_notifier",
             "attribute": {
-                "inputs": self.config["topics"],
+                "inputs": self.config["topics"]
             },
         })
 
     def load_catalog_preferences(self):
-        """
-        Retrieve notification preferences and thresholds
-        from System Catalog.
-        """
         setting = self.registry.get_setting()
-
         preferences = {}
 
-        # Gemini added notification_settings.
-        v07_preferences = setting.get(
-            "notification_settings",
-            {},
-        )
+        # V0.7 default settings
+        if isinstance(setting.get("notification_settings"), dict):
+            preferences.update(setting["notification_settings"])
 
-        if isinstance(v07_preferences, dict):
-            preferences.update(v07_preferences)
-
-        # A's catalog.json already uses "notification".
-        # Explicit configuration takes priority over defaults.
-        original_preferences = setting.get(
-            "notification",
-            {},
-        )
-
-        if isinstance(original_preferences, dict):
-            preferences.update(original_preferences)
+        # Original catalog.json settings take priority
+        if isinstance(setting.get("notification"), dict):
+            preferences.update(setting["notification"])
 
         self.language = preferences.get(
             "language",
@@ -90,174 +63,40 @@ class TelegramNotifier:
             )
         )
 
-        self.summary_reports_enabled = bool(
-            preferences.get(
-                "summary_reports_enabled",
-                True,
-            )
-        )
-
-        self.thresholds = setting.get(
-            "thresholds",
-            {},
-        )
-
     def start(self):
         self.register()
 
         try:
             self.load_catalog_preferences()
         except Exception as exc:
-            print(
-                "Telegram preferences unavailable, "
-                f"keeping defaults: {exc}"
-            )
+            print(f"[telegram] using local defaults: {exc}")
 
         self.client.start()
+        self.client.subscribe_many(self.config["topics"])
 
-        self.client.subscribe_many(
-            self.config["topics"]
-        )
-
-        # Optional simple Telegram interaction commands.
+        # Enable simple Telegram commands when credentials exist
         if (
             self.telegram_enabled
             and self.config.get("enable_commands", True)
             and self.config.get("bot_token")
             and self.config.get("chat_ids")
         ):
-            command_thread = threading.Thread(
+            threading.Thread(
                 target=self._command_loop,
                 daemon=True,
-            )
-            command_thread.start()
-
-    def _format_summary(self, topic, payload):
-        if "/summary/temperature" in topic:
-            avg = payload.get(
-                "moving_average_c",
-                payload.get("temperature_c", "--"),
-            )
-
-            status = payload.get(
-                "status",
-                "unknown",
-            )
-
-            trend = payload.get(
-                "temperature_rate_c_per_min",
-                "--",
-            )
-
-            return (
-                "Temperature summary: "
-                f"{avg} C, status {status}, "
-                f"trend {trend} C/min"
-            )
-
-        if "/summary/activity" in topic:
-            profile = payload.get(
-                "profile",
-                "Average",
-            )
-
-            motion = payload.get(
-                "motion_total",
-                "--",
-            )
-
-            status = payload.get(
-                "status",
-                "unknown",
-            )
-
-            return (
-                "Activity summary: "
-                f"profile {profile}, "
-                f"motion {motion}, "
-                f"status {status}"
-            )
-
-        if "/summary/sleep" in topic:
-            score = payload.get(
-                "sleep_quality_score",
-                "--",
-            )
-
-            duration = payload.get(
-                "sleep_duration_hours",
-                "--",
-            )
-
-            awakenings = payload.get(
-                "restlessness_events",
-                "--",
-            )
-
-            return (
-                "Sleep summary: "
-                f"score {score}, "
-                f"duration {duration} h, "
-                f"awakenings/restless events "
-                f"{awakenings}"
-            )
-
-        if "/summary/medication" in topic:
-            adherence = payload.get(
-                "adherence_rate_percent",
-                "--",
-            )
-
-            status = payload.get(
-                "status",
-                "unknown",
-            )
-
-            return (
-                "Medication summary: "
-                f"status {status}, "
-                f"adherence {adherence}%"
-            )
-
-        return (
-            f"New rehabilitation report "
-            f"from {topic}: {payload}"
-        )
-
-    def _format_message(self, topic, payload):
-        if "/summary/" in topic:
-            return self._format_summary(
-                topic,
-                payload,
-            )
-
-        return payload.get(
-            "message"
-        ) or (
-            f"New rehabilitation event "
-            f"from {topic}: {payload}"
-        )
+            ).start()
 
     def _is_duplicate(self, message):
-        """
-        Suppress the same message when an alert and its
-        Reminder Scheduler copy arrive almost together.
-        """
         now = time.time()
+        last_time = self.recent_messages.get(message)
 
-        last_time = self.recent_messages.get(
-            message
-        )
+        self.recent_messages = {
+            msg: ts
+            for msg, ts in self.recent_messages.items()
+            if now - ts < 30
+        }
 
         self.recent_messages[message] = now
-
-        # Remove old entries.
-        self.recent_messages = {
-            key: value
-            for key, value
-            in self.recent_messages.items()
-            if now - value < 30
-        }
 
         return (
             last_time is not None
@@ -266,65 +105,45 @@ class TelegramNotifier:
 
     def notify(self, topic, payload):
         if not self.telegram_enabled:
-            print(
-                "[telegram] disabled by "
-                "System Catalog preferences"
-            )
             return
 
-        if (
-            "/summary/" in topic
-            and not self.summary_reports_enabled
-        ):
-            return
+        message = payload.get(
+            "message"
+        ) or f"New rehabilitation event: {payload}"
 
-        message = self._format_message(
-            topic,
-            payload,
+        # Alert and Reminder Scheduler may contain the same message
+        if not self._is_duplicate(message):
+            self.send_message(message)
+
+    def send_message(self, message, chat_id=None):
+        token = self.config.get("bot_token", "")
+
+        chat_ids = (
+            [chat_id]
+            if chat_id is not None
+            else self.config.get("chat_ids", [])
         )
-
-        if self._is_duplicate(message):
-            return
-
-        self.send_message(message)
-
-    def send_message(
-        self,
-        message,
-        chat_id=None,
-    ):
-        token = self.config.get(
-            "bot_token",
-            "",
-        )
-
-        if chat_id is not None:
-            chat_ids = [chat_id]
-        else:
-            chat_ids = self.config.get(
-                "chat_ids",
-                [],
-            )
 
         if not token or not chat_ids:
-            print(
-                f"[telegram] dry-run: {message}"
-            )
+            print(f"[telegram] dry-run: {message}")
             return
 
-        for target_chat_id in chat_ids:
+        url = (
+            f"https://api.telegram.org/"
+            f"bot{token}/sendMessage"
+        )
+
+        for target in chat_ids:
             try:
-                requests.post(
-                    (
-                        "https://api.telegram.org/"
-                        f"bot{token}/sendMessage"
-                    ),
+                response = requests.post(
+                    url,
                     data={
-                        "chat_id": target_chat_id,
+                        "chat_id": target,
                         "text": message,
                     },
                     timeout=5,
-                ).raise_for_status()
+                )
+                response.raise_for_status()
 
             except requests.RequestException as exc:
                 print(
@@ -336,26 +155,64 @@ class TelegramNotifier:
             "thingspeak_adapter"
         )
 
-        service_list = services.get(
-            "data",
-            [],
-        )
+        data = services.get("data", [])
 
-        if not service_list:
+        if not data:
             return ""
 
         return (
-            service_list[0]
+            data[0]
             .get("attribute", {})
             .get("rest", "")
             .rstrip("/")
         )
 
+    @staticmethod
+    def _format_summary(topic, payload):
+        if "/summary/temperature" in topic:
+            avg = payload.get(
+                "moving_average_c",
+                payload.get("temperature_c", "--"),
+            )
+            status = payload.get("status", "unknown")
+            trend = payload.get(
+                "temperature_rate_c_per_min",
+                "--",
+            )
+
+            return (
+                f"Temperature: {avg} C, "
+                f"{status}, trend {trend} C/min"
+            )
+
+        if "/summary/activity" in topic:
+            return (
+                f"Activity: {payload.get('status', 'unknown')}, "
+                f"profile {payload.get('profile', 'Average')}, "
+                f"motion {payload.get('motion_total', '--')}"
+            )
+
+        if "/summary/sleep" in topic:
+            return (
+                f"Sleep: score "
+                f"{payload.get('sleep_quality_score', '--')}, "
+                f"duration "
+                f"{payload.get('sleep_duration_hours', '--')} h, "
+                f"restless events "
+                f"{payload.get('restlessness_events', '--')}"
+            )
+
+        if "/summary/medication" in topic:
+            return (
+                f"Medication: "
+                f"{payload.get('status', 'unknown')}, "
+                f"adherence "
+                f"{payload.get('adherence_rate_percent', '--')}%"
+            )
+
+        return ""
+
     def _latest_status_message(self):
-        """
-        Retrieve latest processed rehabilitation data
-        through ThingSpeak Adapter REST.
-        """
         adapter_url = self._get_adapter_url()
 
         if not adapter_url:
@@ -365,148 +222,92 @@ class TelegramNotifier:
             f"{adapter_url}/latest",
             timeout=5,
         )
-
         response.raise_for_status()
 
-        latest = response.json().get(
-            "data",
-            {},
-        )
-
-        if not latest:
-            return "No rehabilitation data available yet."
-
-        parts = []
+        latest = response.json().get("data", {})
+        summaries = []
 
         for topic, row in latest.items():
             if "/summary/" not in topic:
                 continue
 
-            payload = row.get(
-                "payload",
-                {},
+            text = self._format_summary(
+                topic,
+                row.get("payload", {}),
             )
 
-            parts.append(
-                self._format_summary(
-                    topic,
-                    payload,
-                )
-            )
+            if text:
+                summaries.append(text)
 
-        if not parts:
-            return "No processed summaries available yet."
+        return (
+            "\n".join(summaries)
+            or "No processed summaries available yet."
+        )
 
-        return "\n".join(parts)
-
-    def _handle_command(
-        self,
-        text,
-        chat_id,
-    ):
+    def _handle_command(self, text, chat_id):
         command = text.strip().lower()
 
-        if command in {
-            "/status",
-            "/report",
-        }:
+        if command in {"/status", "/report"}:
             try:
-                message = (
-                    self._latest_status_message()
-                )
+                message = self._latest_status_message()
             except Exception as exc:
                 message = (
-                    "Unable to retrieve the latest "
-                    f"status: {exc}"
+                    "Unable to retrieve the latest status: "
+                    f"{exc}"
                 )
 
             self.send_message(
                 message,
-                chat_id=chat_id,
+                chat_id,
             )
 
-        elif command in {
-            "/start",
-            "/help",
-        }:
+        elif command in {"/start", "/help"}:
             self.send_message(
-                (
-                    "Smart Rehabilitation Bot\n"
-                    "/status - latest patient status\n"
-                    "/report - latest rehabilitation report"
-                ),
-                chat_id=chat_id,
+                "Smart Rehabilitation Bot\n"
+                "/status - latest patient status\n"
+                "/report - latest rehabilitation report",
+                chat_id,
             )
 
     def _command_loop(self):
-        """
-        Poll Telegram for simple interaction commands.
-        """
-        token = self.config.get(
-            "bot_token",
-            "",
-        )
-
-        if not token:
-            return
-
+        token = self.config.get("bot_token", "")
         offset = None
 
         while True:
             try:
-                params = {
-                    "timeout": 20,
-                }
+                params = {"timeout": 20}
 
                 if offset is not None:
                     params["offset"] = offset
 
                 response = requests.get(
                     (
-                        "https://api.telegram.org/"
+                        f"https://api.telegram.org/"
                         f"bot{token}/getUpdates"
                     ),
                     params=params,
                     timeout=25,
                 )
-
                 response.raise_for_status()
 
-                updates = response.json().get(
+                for update in response.json().get(
                     "result",
                     [],
-                )
-
-                for update in updates:
+                ):
                     offset = (
-                        update.get(
-                            "update_id",
-                            0,
-                        )
+                        update.get("update_id", 0)
                         + 1
                     )
 
-                    message = update.get(
-                        "message",
-                        {},
-                    )
-
-                    text = message.get(
-                        "text",
-                        "",
-                    )
-
+                    message = update.get("message", {})
+                    text = message.get("text", "")
                     chat_id = (
-                        message.get(
-                            "chat",
-                            {},
-                        ).get("id")
+                        message
+                        .get("chat", {})
+                        .get("id")
                     )
 
-                    if (
-                        text
-                        and chat_id is not None
-                    ):
+                    if text and chat_id is not None:
                         self._handle_command(
                             text,
                             chat_id,
@@ -522,26 +323,19 @@ class TelegramNotifier:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-
     parser.add_argument(
         "--config",
         default="configs/telegram.json",
     )
-
     args = parser.parse_args()
 
-    service = TelegramNotifier(
-        args.config
-    )
-
+    service = TelegramNotifier(args.config)
     service.start()
 
     try:
         while True:
             time.sleep(1)
-
     except KeyboardInterrupt:
         pass
-
     finally:
         service.client.stop()
