@@ -12,11 +12,28 @@ from common.storage import JsonlStore
 
 
 class ThingSpeakAdapter:
-    """Stores summaries locally and optionally forwards them to ThingSpeak."""
+    """Stores platform time-series data and optionally forwards summaries to ThingSpeak."""
 
     def __init__(self, config_path: str):
         self.config = load_json(config_path)
         self.registry = RegistryClient(self.config["catalog_url"])
+
+        self.summary_topics = self.config.get(
+            "summary_topics",
+            [],
+        )
+
+        self.raw_topics = self.config.get(
+            "raw_topics",
+            [],
+        )
+
+        # Subscribe to both processed summaries and selected
+        # raw time-series needed for historical analysis.
+        self.input_topics = (
+            self.summary_topics
+            + self.raw_topics
+        )
 
         self.store = JsonlStore(
             self.config.get(
@@ -40,8 +57,11 @@ class ThingSpeakAdapter:
             "id": "thingspeak_adapter",
             "type": "thingspeak_adapter",
             "attribute": {
-                "inputs": self.config["summary_topics"],
-                "rest": self.config.get("rest_url", ""),
+                "inputs": self.input_topics,
+                "rest": self.config.get(
+                    "rest_url",
+                    "",
+                ),
             },
         })
 
@@ -49,20 +69,28 @@ class ThingSpeakAdapter:
         self.register()
         self.client.start()
         self.client.subscribe_many(
-            self.config["summary_topics"]
+            self.input_topics
         )
 
     def notify(self, topic, payload):
-        # Store processed MQTT outputs locally so that
-        # controllers and dashboard services can retrieve
-        # historical data through REST.
+        # Store both processed summaries and selected raw
+        # historical streams.
         self.store.append(topic, payload)
 
-        # Forward selected fields to ThingSpeak when enabled.
-        self.upload_if_configured(topic, payload)
+        # Raw streams are stored for REST retrieval only.
+        # Only processed summaries are candidates for
+        # external ThingSpeak upload.
+        if topic in self.summary_topics:
+            self.upload_if_configured(
+                topic,
+                payload,
+            )
 
     def upload_if_configured(self, topic, payload):
-        ts = self.config.get("thingspeak", {})
+        ts = self.config.get(
+            "thingspeak",
+            {},
+        )
 
         if not ts.get("enabled"):
             return
@@ -73,7 +101,10 @@ class ThingSpeakAdapter:
         if not channel_id or not write_key:
             return
 
-        fields = self.map_fields(topic, payload)
+        fields = self.map_fields(
+            topic,
+            payload,
+        )
 
         if not fields:
             return
@@ -99,7 +130,7 @@ class ThingSpeakAdapter:
 
     def map_fields(self, topic, payload):
         """
-        Map processed rehabilitation outputs to ThingSpeak fields.
+        Map processed rehabilitation summaries to ThingSpeak.
 
         Field 1: Temperature moving average
         Field 2: Activity motion total
@@ -120,9 +151,6 @@ class ThingSpeakAdapter:
                 ),
             )
 
-            # VitalSignsController publishes
-            # "temperature_rate_c_per_min".
-            # Keep the previous name as a compatibility fallback.
             rate = payload.get(
                 "temperature_rate_c_per_min",
                 payload.get(
@@ -193,7 +221,10 @@ class ThingSpeakAdapter:
                 self.wfile.write(data)
 
             def do_GET(self):
-                parsed = urlparse(self.path)
+                parsed = urlparse(
+                    self.path
+                )
+
                 params = parse_qs(
                     parsed.query
                 )
