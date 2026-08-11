@@ -11,5 +11,6 @@
     "/rehab/patient_001/alerts/medication"
   ],
   "bot_token": "",
-  "chat_ids": []
+  "chat_ids": [],
+  "enable_commands": true
 }

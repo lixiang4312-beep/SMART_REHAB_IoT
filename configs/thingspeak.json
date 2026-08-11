@@ -11,6 +11,9 @@
     "/rehab/patient_001/summary/medication",
     "/rehab/patient_001/notifications/reminder"
   ],
+  "raw_topics": [
+    "/rehab/patient_001/rpi/night_activity"
+  ],
   "local_store": "data/timeseries.jsonl",
   "rest_url": "http://127.0.0.1:8092",
   "rest": {
