@@ -12,23 +12,20 @@ class VitalSignsController:
         self.config = load_json(config_path)
         self.registry = RegistryClient(self.config["catalog_url"])
 
-        # V0.7 requirement already implemented by the original code:
-        # apply a moving average filter over recent temperature readings.
+        # Apply a moving average filter over recent temperature readings.
         self.window = deque(
             maxlen=int(self.config.get("moving_average_window", 5))
         )
 
-        # V0.7 requirement:
-        # temperature trend detection using rate of change.
-        # These variables store the previous filtered temperature and time
-        # so that the rate of temperature change can be calculated.
+        # Store previous filtered value and timestamp for trend detection.
         self.previous_avg = None
         self.previous_time = None
 
-        # V0.7 requires detection of "rapid temperature increase",
-        # but does not specify an exact numerical threshold.
-        # Therefore this is a prototype implementation parameter
-        # that can be reviewed/adjusted by the team.
+        # Local values are kept as fallbacks.
+        # They are updated from System Catalog at startup.
+        self.fever_threshold_c = float(
+            self.config.get("fever_threshold_c", 38.0)
+        )
         self.rapid_rise_threshold_c_per_min = 0.5
 
         mqtt_conf = self.config["mqtt"]
@@ -53,37 +50,39 @@ class VitalSignsController:
             },
         })
 
+    def load_catalog_settings(self):
+        setting = self.registry.get_setting()
+        thresholds = setting.get("thresholds", {})
+
+        self.fever_threshold_c = float(
+            thresholds.get("fever_c", self.fever_threshold_c)
+        )
+
+        self.rapid_rise_threshold_c_per_min = float(
+            thresholds.get(
+                "rapid_rise_c_per_min",
+                self.rapid_rise_threshold_c_per_min,
+            )
+        )
+
     def start(self):
         self.register()
+        self.load_catalog_settings()
         self.client.start()
         self.client.subscribe(self.config["temperature_topic"])
 
     def notify(self, topic, payload):
         temp = float(payload["temperature_c"])
 
-        # ------------------------------------------------------------
-        # Existing V0.7 requirement:
-        # moving average filter for reducing noise.
-        # ------------------------------------------------------------
+        # Moving average filter for reducing noise.
         self.window.append(temp)
         avg = round(sum(self.window) / len(self.window), 2)
 
-        # Existing configurable fever threshold.
-        threshold = float(
-            self.config.get("fever_threshold_c", 38.0)
-        )
+        # Fever threshold loaded from System Catalog.
+        threshold = self.fever_threshold_c
 
-        # ------------------------------------------------------------
-        # Added for V0.7:
-        # "Detects trends using rate of change
-        #  (e.g., rapid increase in temperature over time)"
-        #
-        # Rate is calculated using the FILTERED temperature,
-        # because the proposal first requires moving-average filtering
-        # and then temperature trend analysis.
-        #
+        # Calculate temperature change using sensor measurement timestamp.
         # Unit: degrees Celsius per minute.
-        # ------------------------------------------------------------
         current_time = float(payload.get("timestamp", time.time()))
         rate_of_change = 0.0
 
@@ -102,27 +101,11 @@ class VitalSignsController:
 
         rate_of_change = round(rate_of_change, 2)
 
-        # ------------------------------------------------------------
-        # Added for V0.7:
-        # detect "Rapid temperature increase".
-        #
-        # The proposal requires this function but does not define the
-        # exact numerical rate threshold, therefore a prototype
-        # threshold is used here.
-        # ------------------------------------------------------------
         rapid_temperature_increase = (
             rate_of_change >= self.rapid_rise_threshold_c_per_min
         )
 
-        # ------------------------------------------------------------
-        # MQTT temperature summary.
-        #
-        # Existing fields are preserved.
-        #
-        # Added for V0.7:
-        # temperature_rate_c_per_min
-        # provides the required temperature trend information.
-        # ------------------------------------------------------------
+        # Publish temperature summary and trend information.
         self.client.publish(
             self.config["summary_topic"],
             {
@@ -138,10 +121,7 @@ class VitalSignsController:
             },
         )
 
-        # ------------------------------------------------------------
-        # Existing V0.7 requirement:
-        # fever detection and alert.
-        # ------------------------------------------------------------
+        # Fever alert.
         if avg >= threshold:
             self.client.publish(
                 self.config["alert_topic"],
@@ -155,11 +135,7 @@ class VitalSignsController:
                 },
             )
 
-        # ------------------------------------------------------------
-        # Added for V0.7:
-        # /alerts/temperature must also support
-        # "Rapid temperature increase".
-        # ------------------------------------------------------------
+        # Rapid temperature increase alert.
         if rapid_temperature_increase:
             self.client.publish(
                 self.config["alert_topic"],
@@ -174,7 +150,7 @@ class VitalSignsController:
                 },
             )
 
-        # Save the current filtered value for the next rate calculation.
+        # Save current filtered value for the next trend calculation.
         self.previous_avg = avg
         self.previous_time = current_time
 
