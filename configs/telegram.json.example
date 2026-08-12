@@ -5,11 +5,8 @@
     "port": 1883
   },
   "topics": [
-    "/rehab/patient_001/notifications/reminder",
-    "/rehab/patient_001/alerts/temperature",
-    "/rehab/patient_001/alerts/activity",
-    "/rehab/patient_001/alerts/medication"
-  ],
+  "/rehab/patient_001/notifications/reminder"
+  ]
   "bot_token": "",
   "chat_ids": []
 }
