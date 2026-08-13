@@ -12,6 +12,8 @@ class MedicationController:
         self.config = load_json(config_path)
         self.registry = RegistryClient(self.config["catalog_url"])
         self.events = []
+        # Prevents repeated delayed alerts for the same patient/date/schedule dose.
+        self.alerted_doses = set()
         mqtt_conf = self.config["mqtt"]
         self.client = MQTTClient("medication_controller", mqtt_conf["broker"], mqtt_conf["port"], self.notify)
 
@@ -41,12 +43,16 @@ class MedicationController:
             "nearest_schedule": scheduled,
         })
         if status == "delayed":
-            self.client.publish(self.config["medication_alert_topic"], {
-                "patientId": payload.get("patientId"),
-                "severity": "medium",
-                "kind": "medication",
-                "message": f"Medication taken late for schedule {scheduled}",
-            })
+            patient_id = payload.get("patientId")
+            dose_key = (patient_id, now.date().isoformat(), scheduled)
+            if dose_key not in self.alerted_doses:
+                self.client.publish(self.config["medication_alert_topic"], {
+                    "patientId": patient_id,
+                    "severity": "medium",
+                    "kind": "medication",
+                    "message": f"Medication taken late for schedule {scheduled}",
+                })
+                self.alerted_doses.add(dose_key)
 
     def classify(self, actual_time):
         allowed = int(self.config.get("medication_allowed_delay_min", 30))
