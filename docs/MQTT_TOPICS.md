@@ -15,9 +15,9 @@ Default topics use the prefix `/rehab/patient_001`.
 
 | Topic | Publisher | Purpose |
 |---|---|---|
-| `/rehab/patient_001/alerts/temperature` | Vital Signs Controller | Fever alerts |
+| `/rehab/patient_001/alerts/temperature` | Vital Signs Controller | Fever and rapid temperature increase alerts |
 | `/rehab/patient_001/alerts/activity` | Activity Controller | Inactivity alerts |
-| `/rehab/patient_001/alerts/medication` | Medication Controller | Late medication alerts |
+| `/rehab/patient_001/alerts/medication` | Medication Controller | Late or missed medication alerts |
 
 ## Summaries
 

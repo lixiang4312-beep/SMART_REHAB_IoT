@@ -36,11 +36,12 @@ class TelegramNotifier:
             return
         for chat_id in chat_ids:
             try:
-                requests.post(
+                response = requests.post(
                     f"https://api.telegram.org/bot{token}/sendMessage",
                     data={"chat_id": chat_id, "text": message},
                     timeout=5,
                 )
+                print(f"[telegram] sent to {chat_id}: {response.status_code}")
             except requests.RequestException as exc:
                 print(f"[telegram] send failed: {exc}")
 

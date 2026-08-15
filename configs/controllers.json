@@ -5,6 +5,7 @@
     "port": 1883
   },
   "client_id": "vital_signs_controller",
+  "patient_id": "patient_001",
   "temperature_topic": "/rehab/patient_001/rpi/temperature",
   "activity_topic": "/rehab/patient_001/rpi/activity",
   "night_activity_topic": "/rehab/patient_001/rpi/night_activity",
@@ -14,7 +15,7 @@
     "/rehab/patient_001/alerts/activity",
     "/rehab/patient_001/alerts/medication"
   ],
-  "alert_topic": "/rehab/patient_001/alerts/temperature",
+  "temperature_alert_topic": "/rehab/patient_001/alerts/temperature",
   "activity_alert_topic": "/rehab/patient_001/alerts/activity",
   "medication_alert_topic": "/rehab/patient_001/alerts/medication",
   "summary_topic": "/rehab/patient_001/summary/temperature",
@@ -24,6 +25,7 @@
   "notification_topic": "/rehab/patient_001/notifications/reminder",
   "moving_average_window": 5,
   "fever_threshold_c": 38.0,
+  "temperature_rapid_rise_c": 1.0,
   "activity_window_sec": 60,
   "inactivity_motion_threshold": 20,
   "inactivity_alert_after_sec": 120,
@@ -31,5 +33,8 @@
   "sleep_summary_interval_sec": 60,
   "awakening_motion_threshold": 8,
   "medication_schedule": ["08:00", "20:00"],
-  "medication_allowed_delay_min": 30
+  "medication_allowed_delay_min": 30,
+  "schedule_check_interval_sec": 30,
+  "routine_reminder_lead_min": 5,
+  "routine_reminder_late_min": 5
 }

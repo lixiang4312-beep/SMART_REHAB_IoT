@@ -29,11 +29,11 @@ This project follows the same pattern as the previous Smart Museum IoT project, 
 |---|---|---|
 | System Catalog | REST | Register devices/services and provide settings |
 | Raspberry Pi Connector | REST + MQTT | Register virtual sensors and publish simulated data |
-| Vital Signs Controller | REST + MQTT | Detect fever from temperature stream |
+| Vital Signs Controller | REST + MQTT | Detect fever and rapid temperature increase |
 | Activity Controller | REST + MQTT | Detect prolonged inactivity |
 | Sleep Controller | REST + MQTT | Generate sleep quality summaries |
-| Medication Controller | REST + MQTT | Classify pillbox events against schedule |
-| Reminder Scheduler | REST + MQTT | Convert alerts into prioritized notifications |
+| Medication Controller | REST + MQTT | Classify pillbox events, detect missed schedules, and summarize adherence |
+| Reminder Scheduler | REST + MQTT | Convert alerts into prioritized notifications and publish routine reminders |
 | ThingSpeak Adapter | MQTT + REST | Store summaries locally and optionally upload to ThingSpeak |
 | Dashboard Backend | REST | Serve dashboard and JSON endpoints |
 | Telegram Notifier | MQTT + HTTPS | Optional Telegram delivery |

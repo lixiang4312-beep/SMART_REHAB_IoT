@@ -100,6 +100,7 @@ python3 -m connector.raspberry_pi_connector --config configs/raspberry_pi_connec
 More details:
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [Implementation coverage](docs/IMPLEMENTATION_COVERAGE.md)
 - [MQTT topics](docs/MQTT_TOPICS.md)
 - [REST API](docs/API.md)
 - [Raspberry Pi test guide](docs/RASPBERRY_PI_TEST.md)

@@ -1,7 +1,7 @@
 {
     "python-envs.pythonProjects": [
         {
-            "path": "catalog/system_catalog.py",
+            "path": "catalog/system_catalog.py",    
             "envManager": "ms-python.python:venv",
             "packageManager": "ms-python.python:pip"
         }

@@ -8,6 +8,7 @@ echo "Starting Smart Rehabilitation IoT demo."
 echo "This script assumes Mosquitto is running on localhost:1883."
 
 trap 'echo "Stopping Smart Rehab services..."; jobs -p | xargs -r kill' EXIT
+# 把后台启动的服务一起关掉，避免端口被旧进程占住
 
 python3 -m catalog.system_catalog --config configs/catalog.json &
 sleep 1

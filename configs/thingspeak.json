@@ -20,6 +20,7 @@
   "thingspeak": {
     "enabled": false,
     "channel_id": "",
-    "write_api_key": ""
+    "write_api_key": "",
+    "min_upload_interval_sec": 16
   }
 }

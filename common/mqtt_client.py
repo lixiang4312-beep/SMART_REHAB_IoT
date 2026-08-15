@@ -10,12 +10,14 @@ except ImportError:  # pragma: no cover - handled at runtime on Raspberry Pi.
 
 
 MessageHandler = Callable[[str, Dict], None]
-
+# a callable function that receives two arguments (topic, payload)
+# and returns None
 
 class MQTTClient:
     """Small MQTT wrapper following the style of the previous IoT project."""
 
-    def __init__(self, client_id: str, broker: str, port: int, on_message: MessageHandler):
+    def __init__(self, client_id: str, broker: str, port: int, on_message: MessageHandler): 
+        # receive an external function with type MessageHandler
         if mqtt is None:
             raise RuntimeError("paho-mqtt is not installed. Run: pip install -r requirements.txt")
         self.client_id = client_id
@@ -23,8 +25,10 @@ class MQTTClient:
         self.port = int(port)
         self.on_message = on_message
         self._subscriptions = set()
-        self._lock = threading.Lock()
-        self._client = mqtt.Client(client_id=client_id, clean_session=True)
+        self._lock = threading.Lock()   
+        # avoid to reaching the topics list at the same time
+
+        self._client = mqtt.Client(client_id=client_id, clean_session=True) # start from a clean session
         self._client.on_connect = self._on_connect
         self._client.on_message = self._on_message
 
@@ -37,9 +41,9 @@ class MQTTClient:
 
     def _on_message(self, client, userdata, msg):
         try:
-            payload = json.loads(msg.payload.decode("utf-8"))
+            payload = json.loads(msg.payload.decode("utf-8"))   # str -> dict
         except Exception:
-            payload = {"raw": msg.payload.decode("utf-8", errors="replace")}
+            payload = {"raw": msg.payload.decode("utf-8", errors="replace")}    # invalid JSON expression
         self.on_message(msg.topic, payload)
 
     def start(self):
@@ -61,7 +65,10 @@ class MQTTClient:
             self.subscribe(topic)
 
     def publish(self, topic: str, payload: Dict, retain: bool = False):
-        payload = dict(payload)
-        payload.setdefault("timestamp", time.time())
-        self._client.publish(topic, json.dumps(payload), qos=1, retain=retain)
-        print(f"[mqtt] {self.client_id} -> {topic}: {payload}")
+        payload = dict(payload) # avoid affecting the original payload
+        payload.setdefault("timestamp", time.time())    
+        # add a timestamp key if there is no timestamp else keep the default
+
+        self._client.publish(topic, json.dumps(payload), qos=1, retain=retain)  
+        # retain: the broker will store the last retained message and send it to any future subscribers of that topic any time.
+        print(f"[mqtt] {self.client_id} -> {topic}: {payload}") # log message 

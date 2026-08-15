@@ -1,7 +1,7 @@
 import json
 from typing import Dict, Optional
 
-import requests
+import requests # client
 
 
 class RegistryClient:
@@ -12,7 +12,7 @@ class RegistryClient:
 
     def register(self, payload: Dict) -> Dict:
         response = requests.post(f"{self.catalog_url}/register", json=payload, timeout=5)
-        response.raise_for_status()
+        response.raise_for_status() # request to register
         data = response.json()
         if data.get("status") != "success":
             raise RuntimeError(f"registration failed: {data}")

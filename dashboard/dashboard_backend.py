@@ -302,7 +302,7 @@ HTML = """<!doctype html>
         accent: '#dc2626',
         value: p => valueOrDash(p.moving_average_c, ' C'),
         detail: p => `Current ${valueOrDash(p.temperature_c, ' C')}`,
-        status: p => p.status === 'fever' ? ['alert', 'Fever'] : ['normal', p.status || 'Normal'],
+        status: p => p.status === 'fever' ? ['alert', 'Fever'] : p.status === 'rapid_rise' ? ['warn', 'Rapid Rise'] : ['normal', p.status || 'Normal'],
         sample: p => numberOrNull(p.moving_average_c ?? p.temperature_c)
       },
       {
@@ -332,7 +332,7 @@ HTML = """<!doctype html>
         accent: '#0f9488',
         value: p => p.status ? titleCase(p.status) : '--',
         detail: p => p.nearest_schedule ? `Nearest schedule ${p.nearest_schedule}` : 'Waiting for pillbox event',
-        status: p => p.status === 'delayed' ? ['warn', 'Delayed'] : ['normal', p.status ? 'Recorded' : 'Waiting'],
+        status: p => p.status === 'missed' ? ['alert', 'Missed'] : p.status === 'delayed' ? ['warn', 'Delayed'] : ['normal', p.status ? 'Recorded' : 'Waiting'],
         sample: p => p.status === 'on_time' ? 1 : p.status === 'delayed' ? 0 : null
       }
     ];

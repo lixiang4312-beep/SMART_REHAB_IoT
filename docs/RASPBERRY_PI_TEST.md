@@ -45,7 +45,25 @@ In another terminal:
 mosquitto_sub -h localhost -t '/rehab/patient_001/#' -v
 ```
 
-## 6. ThingSpeak
+## 6. Publish deterministic test events
+
+While the demo is running, open another SSH terminal and run:
+
+```bash
+cd SMART-REHAB-IOT
+source .venv/bin/activate
+python scripts/publish_test_events.py
+```
+
+This forces fever, sleep summary, and delayed medication paths. To also test the slow inactivity alert, run:
+
+```bash
+python scripts/publish_test_events.py --include-activity-alert
+```
+
+The current prototype also supports rapid temperature increase alerts, missed medication detection, adherence counters, and routine medication reminders near configured schedule times.
+
+## 7. ThingSpeak
 
 ThingSpeak upload is disabled by default. To enable it, edit `configs/thingspeak.json`:
 
@@ -59,7 +77,7 @@ ThingSpeak upload is disabled by default. To enable it, edit `configs/thingspeak
 
 The platform still works without ThingSpeak because the adapter always writes to `data/timeseries.jsonl`.
 
-## 7. Telegram
+## 8. Telegram
 
 Copy the example config:
 

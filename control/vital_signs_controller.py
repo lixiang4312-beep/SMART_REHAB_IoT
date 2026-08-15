@@ -20,7 +20,7 @@ class VitalSignsController:
             "registerType": "service",
             "id": self.config["client_id"],
             "type": "vital_signs_controller",
-            "attribute": {"input": self.config["temperature_topic"], "outputs": [self.config["alert_topic"], self.config["summary_topic"]]},
+            "attribute": {"input": self.config["temperature_topic"], "outputs": [self.config["temperature_alert_topic"], self.config["summary_topic"]]},
         })
 
     def start(self):
@@ -30,21 +30,32 @@ class VitalSignsController:
 
     def notify(self, topic, payload):
         temp = float(payload["temperature_c"])
+        previous = self.window[-1] if self.window else None
         self.window.append(temp)
         avg = round(sum(self.window) / len(self.window), 2)
         threshold = float(self.config.get("fever_threshold_c", 38.0))
+        rapid_rise = previous is not None and temp - previous >= float(self.config.get("temperature_rapid_rise_c", 1.0))
+        status = "fever" if avg >= threshold else "rapid_rise" if rapid_rise else "normal"
         self.client.publish(self.config["summary_topic"], {
             "patientId": payload.get("patientId"),
             "temperature_c": temp,
             "moving_average_c": avg,
-            "status": "fever" if avg >= threshold else "normal",
+            "temperature_delta_c": round(temp - previous, 2) if previous is not None else 0,
+            "status": status,
         })
         if avg >= threshold:
-            self.client.publish(self.config["alert_topic"], {
+            self.client.publish(self.config["temperature_alert_topic"], {
                 "patientId": payload.get("patientId"),
                 "severity": "high",
                 "kind": "temperature",
                 "message": f"Fever detected: moving average {avg} C",
+            })
+        elif rapid_rise:
+            self.client.publish(self.config["temperature_alert_topic"], {
+                "patientId": payload.get("patientId"),
+                "severity": "medium",
+                "kind": "temperature",
+                "message": f"Rapid temperature increase detected: {round(temp - previous, 2)} C",
             })
 
 
