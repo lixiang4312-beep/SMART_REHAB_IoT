@@ -7,7 +7,6 @@ from urllib.parse import parse_qs, urlparse
 
 from common.config import load_json
 
-
 class CatalogState: # server status, receiving new registration
     def __init__(self, setting: Dict):
         self.setting = setting
@@ -26,7 +25,9 @@ class CatalogState: # server status, receiving new registration
                 "status": "fail", 
                 "errorType": "missing id or type", 
                 "setting": ""}
+        
         target = self.devices if kind == "device" else self.services
+
         for index, existing in enumerate(target):
             if existing.get("id") == item["id"]:    # update
                 target[index] = item
@@ -35,6 +36,7 @@ class CatalogState: # server status, receiving new registration
                     "errorType": "None", 
                     "setting": self.setting, 
                     "updated": True}
+            
         target.append(item) # append new item
         return {
             "status": "success", 
@@ -90,6 +92,17 @@ def make_handler(state: CatalogState):
                 self._send(state.setting)
             elif parts and parts[0] in {"devices", "services"}:
                 self._send(state.list_items(parts[0], parts[1] if len(parts) > 1 else None)) # None -> list all items
+            elif parts and parts[0] == "config" and len(parts) == 2:
+                config_key = parts[1]
+                if config_key in state.setting:
+                    self._send({
+                        "status": "success",
+                        config_key: state.setting[config_key]
+                    })
+                else:
+                    self._send({
+                        "status": "fail", 
+                        "errorType": f"config key '{config_key}' not found"}, 404)
             elif parts == ["health"]:
                 self._send({"status": "ok"})
             else:
@@ -117,7 +130,7 @@ def make_handler(state: CatalogState):
 def run(config_path: str):
     config = load_json(config_path)
     state = CatalogState(config["setting"])
-    host = config.get("host", "0.0.0.0")
+    host = config.get("host", "0.0.0.0")   
     port = int(config.get("port", 8090))
     server = ThreadingHTTPServer((host, port), make_handler(state))
     print(f"[catalog] running at http://{host}:{port}")

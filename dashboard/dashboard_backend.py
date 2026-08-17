@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, quote, urlparse
 import requests
 
 from common.config import load_json
-
+from common.registry import RegistryClient
 
 HTML = """<!doctype html>
 <html>
@@ -302,7 +302,7 @@ HTML = """<!doctype html>
         accent: '#dc2626',
         value: p => valueOrDash(p.moving_average_c, ' C'),
         detail: p => `Current ${valueOrDash(p.temperature_c, ' C')}`,
-        status: p => p.status === 'fever' ? ['alert', 'Fever'] : p.status === 'rapid_rise' ? ['warn', 'Rapid Rise'] : ['normal', p.status || 'Normal'],
+        status: p => p.status === 'fever' ? ['alert', 'Fever'] : ['normal', p.status || 'Normal'],
         sample: p => numberOrNull(p.moving_average_c ?? p.temperature_c)
       },
       {
@@ -332,7 +332,7 @@ HTML = """<!doctype html>
         accent: '#0f9488',
         value: p => p.status ? titleCase(p.status) : '--',
         detail: p => p.nearest_schedule ? `Nearest schedule ${p.nearest_schedule}` : 'Waiting for pillbox event',
-        status: p => p.status === 'missed' ? ['alert', 'Missed'] : p.status === 'delayed' ? ['warn', 'Delayed'] : ['normal', p.status ? 'Recorded' : 'Waiting'],
+        status: p => p.status === 'delayed' ? ['warn', 'Delayed'] : ['normal', p.status ? 'Recorded' : 'Waiting'],
         sample: p => p.status === 'on_time' ? 1 : p.status === 'delayed' ? 0 : null
       }
     ];
@@ -501,10 +501,33 @@ HTML = """<!doctype html>
 </body>
 </html>"""
 
+def resolve_adapter_url(config, registry):
+    """Discover ThingSpeak Adapter from System Catalog, with local fallback."""
+    fallback = config.get("adapter_url", "").rstrip("/")
 
-def make_handler(config):
-    adapter_url = config["adapter_url"].rstrip("/")
+    try:
+        services = registry.get_services("thingspeak_adapter")
 
+        for service in services.get("data", []):
+            adapter_url = (
+                service.get("attribute", {})
+                .get("rest", "")
+                .rstrip("/")
+            )
+
+            if adapter_url:
+                return adapter_url
+
+    except Exception as exc:
+        print(
+            "[dashboard] adapter discovery failed, "
+            f"using fallback: {exc}"
+        )
+
+    return fallback
+
+
+def make_handler(adapter_url):
     class Handler(BaseHTTPRequestHandler):
         def _send_json(self, payload, code=200):
             data = json.dumps(payload).encode("utf-8")
@@ -516,29 +539,56 @@ def make_handler(config):
 
         def do_GET(self):
             parsed = urlparse(self.path)
+
             if parsed.path == "/":
                 data = HTML.encode("utf-8")
                 self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(data)))
+                self.send_header(
+                    "Content-Type",
+                    "text/html; charset=utf-8",
+                )
+                self.send_header(
+                    "Content-Length",
+                    str(len(data)),
+                )
                 self.end_headers()
                 self.wfile.write(data)
+
             elif parsed.path == "/api/latest":
                 self.proxy("/latest")
+
             elif parsed.path == "/api/series":
                 self.proxy("/series?" + parsed.query)
+
             elif parsed.path == "/health":
                 self._send_json({"status": "ok"})
+
             else:
-                self._send_json({"status": "fail", "errorType": "not found"}, 404)
+                self._send_json(
+                    {
+                        "status": "fail",
+                        "errorType": "not found",
+                    },
+                    404,
+                )
 
         def proxy(self, suffix):
             try:
-                response = requests.get(adapter_url + suffix, timeout=5)
+                response = requests.get(
+                    adapter_url + suffix,
+                    timeout=5,
+                )
                 response.raise_for_status()
                 self._send_json(response.json())
+
             except requests.RequestException as exc:
-                self._send_json({"status": "fail", "errorType": str(exc)}, 502)
+                self._send_json(
+                    {
+                        "status": "fail",
+                        "errorType": str(exc),
+                    },
+                    502,
+                )
 
         def log_message(self, fmt, *args):
             print(f"[dashboard] {fmt % args}")
@@ -548,15 +598,51 @@ def make_handler(config):
 
 def run(config_path: str):
     config = load_json(config_path)
+
     host = config.get("host", "0.0.0.0")
     port = int(config.get("port", 8093))
-    server = ThreadingHTTPServer((host, port), make_handler(config))
+
+    registry = RegistryClient(config["catalog_url"])
+
+    # Register Dashboard Data Aggregator as a platform service.
+    try:
+        registry.register({
+            "registerType": "service",
+            "id": "dashboard_data_aggregator",
+            "type": "dashboard_data_aggregator",
+            "attribute": {
+                "rest": config.get(
+                    "rest_url",
+                    f"http://127.0.0.1:{port}",
+                ),
+                "upstream": "thingspeak_adapter",
+            },
+        })
+
+    except Exception as exc:
+        print(
+            "[dashboard] catalog registration failed: "
+            f"{exc}"
+        )
+
+    # Prefer service discovery; keep adapter_url as fallback.
+    adapter_url = resolve_adapter_url(config, registry)
+
+    print(f"[dashboard] ThingSpeak Adapter: {adapter_url}")
+
+    server = ThreadingHTTPServer((host, port), make_handler(adapter_url))
+
     print(f"[dashboard] running at http://{host}:{port}")
+
     server.serve_forever()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", default="configs/dashboard.json")
+    parser.add_argument(
+        "--config",
+        default="configs/dashboard.json",
+    )
     args = parser.parse_args()
+
     run(args.config)

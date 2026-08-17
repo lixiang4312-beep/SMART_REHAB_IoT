@@ -10,17 +10,18 @@
     },
     "thresholds": {
       "fever_c": 38.0,
+      "rapid_rise_c_per_min": 0.5,
       "inactivity_motion_threshold": 20,
       "awakening_motion_threshold": 8
     },
-    "medication_schedule": ["08:00", "20:00"],
-    "sleep_window": {
+    "medication_schedule": ["08:00", "13:00", "20:00"],
+    "sleep_time_schedule": {
       "start": "22:00",
       "end": "07:00"
     },
     "notification": {
       "language": "en",
       "telegram_enabled": false
-    }
+    }  
   }
 }

@@ -33,7 +33,10 @@ class ThingSpeakAdapter:
             "registerType": "service",
             "id": "thingspeak_adapter",
             "type": "thingspeak_adapter",
-            "attribute": {"inputs": self.config["summary_topics"], "rest": self.config.get("rest_url", "")},
+            "attribute": {
+                "inputs": self.config["summary_topics"], 
+                "rest": self.config.get("rest_url", "")
+            },
         })
 
     def start_mqtt(self):
