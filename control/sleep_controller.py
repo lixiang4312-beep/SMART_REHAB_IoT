@@ -20,6 +20,7 @@ class SleepController:
         self.last_summary = 0
 
         self.finalized_session_ids = set()
+        self.last_settings_refresh = 0
 
         self.night_schedule = dict(self.config.get("sleep_time_schedule", {
             "start" : "22:00",
@@ -46,7 +47,9 @@ class SleepController:
         """
         setting = self.registry.get_setting()
 
-        self.night_schedule = setting.get("sleep_time_schedule")
+        schedule = setting.get("sleep_time_schedule")
+        if isinstance(schedule, dict) and {"start", "end"} <= set(schedule):
+            self.night_schedule = dict(schedule)
 
         thresholds = setting.get("thresholds", {})
 
@@ -68,6 +71,7 @@ class SleepController:
     def start(self):
         self.register()
         self._load_catalog_sleep_settings()
+        self.last_settings_refresh = time.time()
         # self._fetch_historical_sleep_baseline()
 
         try:
@@ -295,6 +299,18 @@ class SleepController:
     def notify(self, topic, payload):
 
         now = time.time()
+
+        refresh_interval = int(
+            self.config.get("settings_refresh_interval_sec", 30)
+        )
+        if now - self.last_settings_refresh >= refresh_interval:
+            try:
+                self._load_catalog_sleep_settings()
+            except Exception as exc:
+                print(f"[sleep] settings refresh failed: {exc}")
+            finally:
+                self.last_settings_refresh = now
+
         motion = int(payload.get("motion_count", 0))
         self.window.append((now, motion))
 
@@ -334,7 +350,9 @@ class SleepController:
 
         sleep_duration_sec = analysis_window[-1][0] - analysis_window[0][0]
 
-        expected_interval = self.config.get("night_activity_sample_interval_sec", 5)
+        expected_interval = float(
+            self.config.get("night_activity_sample_interval_sec", 5)
+        )
         planned_duration_sec = end_ts - start_ts
         expected_samples = planned_duration_sec / expected_interval
 

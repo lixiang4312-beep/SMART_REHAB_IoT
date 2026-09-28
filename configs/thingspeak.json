@@ -21,7 +21,7 @@
     "port": 8092
   },
   "thingspeak": {
-    "enabled": false,
+    "enabled": true,
     "channel_id": "",
     "write_api_key": "",
     "min_upload_interval_sec": 16

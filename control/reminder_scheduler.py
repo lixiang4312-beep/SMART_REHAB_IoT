@@ -45,12 +45,12 @@ class ReminderScheduler:
         """
         setting = self.registry.get_setting()
 
-        schedules = list(setting.get("medication_schedule", []))
+        schedules = setting.get("medication_schedule", [])
         self.lead = setting.get("routine_reminder_lead_min", self.lead)
         self.late = setting.get("routine_reminder_late_min", self.late)
 
-        if schedules:
-            self.time_schedules = schedules
+        if isinstance(schedules, list) and schedules:
+            self.time_schedules = list(schedules)
 
         self.patient_id = setting.get(
             "patientId",
@@ -87,6 +87,11 @@ class ReminderScheduler:
 
     def run_schedule_loop(self):
         while not self._stop.wait(int(self.config.get("schedule_check_interval_sec", 30))):
+            try:
+                self.load_catalog_settings()
+            except Exception as exc:
+                print(f"[reminder] settings refresh failed: {exc}")
+
             self.publish_due_routine_reminders()
 
     def publish_due_routine_reminders(self):

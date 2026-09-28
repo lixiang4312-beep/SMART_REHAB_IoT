@@ -38,5 +38,6 @@
   "schedule_check_interval_sec": 30,
   "routine_reminder_lead_min": 5,
   "routine_reminder_late_min": 5,
-  "night_activity_sample_interval_sec": 5
+  "night_activity_sample_interval_sec": 5,
+  "settings_refresh_interval_sec": 30
 }

@@ -57,12 +57,13 @@ class MedicationController:
         """Retrieve medication schedule and patient ID from System Catalog."""
         setting = self.registry.get_setting()
 
-        schedule = list(setting.get("medication_schedule", [])) # safe, [list] -> not safe
+        schedule = setting.get("medication_schedule", [])
 
-        if schedule:
-            self.medication_schedule = schedule
+        with self._state_lock:
+            if isinstance(schedule, list) and schedule:
+                self.medication_schedule = list(schedule)
 
-        self.patient_id = setting.get("patientId", self.patient_id)
+            self.patient_id = setting.get("patientId", self.patient_id)
 
     def start(self):
         self.register()
@@ -86,6 +87,11 @@ class MedicationController:
 
     def schedule_loop(self):
         while not self._stop.wait(int(self.config.get("schedule_check_interval_sec", 30))):
+            try:
+                self.load_catalog_settings()
+            except Exception as exc:
+                print(f"[medication] settings refresh failed: {exc}")
+
             with self._state_lock:
                 self.publish_missed_if_needed(datetime.now())
 

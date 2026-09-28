@@ -205,6 +205,97 @@ HTML = """<!doctype html>
       letter-spacing: 0;
     }
 
+    .settings-panel {
+      margin-top: 14px;
+    }
+
+    .settings-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    .settings-head h2 {
+      margin: 0;
+    }
+
+    .settings-message {
+      min-height: 18px;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: right;
+    }
+
+    .settings-message.success { color: #166534; }
+    .settings-message.error { color: #b91c1c; }
+
+    .settings-grid {
+      display: grid;
+      grid-template-columns: minmax(240px, 1.4fr) repeat(4, minmax(135px, 1fr));
+      gap: 16px;
+      align-items: start;
+    }
+
+    .field-group {
+      display: grid;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .field-group label,
+    .field-label {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    input {
+      width: 100%;
+      min-height: 38px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #ffffff;
+      color: var(--text);
+      padding: 7px 10px;
+      font: inherit;
+      font-size: 14px;
+    }
+
+    input:focus {
+      border-color: #7aa2df;
+      outline: 2px solid #dbeafe;
+      outline-offset: 1px;
+    }
+
+    .medication-times {
+      display: grid;
+      gap: 8px;
+    }
+
+    .time-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 38px;
+      gap: 8px;
+    }
+
+    .icon-button {
+      width: 38px;
+      padding: 0;
+      font-size: 19px;
+      line-height: 1;
+    }
+
+    .settings-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
     table {
       width: 100%;
       border-collapse: collapse;
@@ -254,6 +345,7 @@ HTML = """<!doctype html>
     @media (max-width: 900px) {
       .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .lower { grid-template-columns: 1fr; }
+      .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .topbar { align-items: flex-start; flex-direction: column; }
       .statusbar { justify-content: flex-start; }
     }
@@ -261,6 +353,9 @@ HTML = """<!doctype html>
     @media (max-width: 560px) {
       .shell { width: min(100% - 20px, 1180px); padding-top: 14px; }
       .summary { grid-template-columns: 1fr; }
+      .settings-grid { grid-template-columns: 1fr; }
+      .settings-head { align-items: flex-start; flex-direction: column; }
+      .settings-message { text-align: left; }
       .value { font-size: 30px; }
     }
   </style>
@@ -290,6 +385,41 @@ HTML = """<!doctype html>
         <h2>Reminder Stream</h2>
         <div id="reminder"></div>
       </div>
+    </section>
+
+    <section class="panel settings-panel">
+      <div class="settings-head">
+        <h2>Schedule Settings</h2>
+        <div class="settings-message" id="settings-message"></div>
+      </div>
+      <form id="settings-form">
+        <div class="settings-grid">
+          <div class="field-group">
+            <span class="field-label">Medication Times</span>
+            <div class="medication-times" id="medication-times"></div>
+          </div>
+          <label class="field-group">
+            Reminder Lead (minutes)
+            <input id="reminder-lead" type="number" min="0" max="180" step="1" required>
+          </label>
+          <label class="field-group">
+            Reminder Grace (minutes)
+            <input id="reminder-late" type="number" min="0" max="180" step="1" required>
+          </label>
+          <label class="field-group">
+            Sleep Start
+            <input id="sleep-start" type="time" required>
+          </label>
+          <label class="field-group">
+            Sleep End
+            <input id="sleep-end" type="time" required>
+          </label>
+        </div>
+        <div class="settings-actions">
+          <button id="add-medication-time" type="button">Add time</button>
+          <button type="submit">Save settings</button>
+        </div>
+      </form>
     </section>
   </main>
 
@@ -347,6 +477,103 @@ HTML = """<!doctype html>
     const statusDot = document.getElementById('status-dot');
     const statusText = document.getElementById('status-text');
     const updated = document.getElementById('updated');
+    const settingsForm = document.getElementById('settings-form');
+    const medicationTimesRoot = document.getElementById('medication-times');
+    const settingsMessage = document.getElementById('settings-message');
+
+    function setSettingsMessage(message, state = '') {
+      settingsMessage.textContent = message;
+      settingsMessage.className = `settings-message ${state}`.trim();
+    }
+
+    function addMedicationTime(value = '08:00') {
+      const row = document.createElement('div');
+      row.className = 'time-row';
+
+      const input = document.createElement('input');
+      input.type = 'time';
+      input.required = true;
+      input.value = value;
+      input.setAttribute('aria-label', 'Medication time');
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'icon-button';
+      remove.textContent = '-';
+      remove.title = 'Remove medication time';
+      remove.setAttribute('aria-label', 'Remove medication time');
+      remove.addEventListener('click', () => {
+        if (medicationTimesRoot.children.length > 1) row.remove();
+      });
+
+      row.append(input, remove);
+      medicationTimesRoot.appendChild(row);
+    }
+
+    function renderSettings(setting) {
+      medicationTimesRoot.innerHTML = '';
+      const medicationSchedule = setting.medication_schedule || ['08:00'];
+      medicationSchedule.forEach(addMedicationTime);
+
+      document.getElementById('reminder-lead').value =
+        setting.routine_reminder_lead_min ?? 5;
+      document.getElementById('reminder-late').value =
+        setting.routine_reminder_late_min ?? 5;
+
+      const sleepSchedule = setting.sleep_time_schedule || {};
+      document.getElementById('sleep-start').value = sleepSchedule.start || '22:00';
+      document.getElementById('sleep-end').value = sleepSchedule.end || '07:00';
+    }
+
+    async function loadSettings() {
+      try {
+        const setting = await fetchJson('/api/settings');
+        renderSettings(setting);
+        setSettingsMessage('Settings loaded');
+      } catch (error) {
+        setSettingsMessage(`Unable to load settings: ${error.message}`, 'error');
+      }
+    }
+
+    async function saveSettings(event) {
+      event.preventDefault();
+      setSettingsMessage('Saving...');
+
+      const medicationSchedule = [...medicationTimesRoot.querySelectorAll('input')]
+        .map(input => input.value)
+        .filter(Boolean);
+
+      const payload = {
+        medication_schedule: medicationSchedule,
+        routine_reminder_lead_min: Number(
+          document.getElementById('reminder-lead').value
+        ),
+        routine_reminder_late_min: Number(
+          document.getElementById('reminder-late').value
+        ),
+        sleep_time_schedule: {
+          start: document.getElementById('sleep-start').value,
+          end: document.getElementById('sleep-end').value,
+        },
+      };
+
+      try {
+        const response = await fetch('/api/settings', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.errorType || `${response.status} ${response.statusText}`);
+        }
+
+        renderSettings(result.setting || payload);
+        setSettingsMessage('Settings saved', 'success');
+      } catch (error) {
+        setSettingsMessage(`Unable to save settings: ${error.message}`, 'error');
+      }
+    }
 
     function valueOrDash(value, suffix) {
       return value === undefined || value === null || value === '' ? '--' : `${value}${suffix}`;
@@ -500,6 +727,12 @@ HTML = """<!doctype html>
 
     ensureCards();
     document.getElementById('refresh').addEventListener('click', refresh);
+    document.getElementById('add-medication-time').addEventListener(
+      'click',
+      () => addMedicationTime('08:00')
+    );
+    settingsForm.addEventListener('submit', saveSettings);
+    loadSettings();
     refresh();
     setInterval(refresh, 5000);
   </script>
@@ -532,7 +765,7 @@ def resolve_adapter_url(config, registry):
     return fallback
 
 
-def make_handler(adapter_url):
+def make_handler(adapter_url, catalog_url):
     class Handler(BaseHTTPRequestHandler):
         def _send_json(self, payload, code=200):
             data = json.dumps(payload).encode("utf-8")
@@ -565,6 +798,9 @@ def make_handler(adapter_url):
             elif parsed.path == "/api/series":
                 self.proxy("/series?" + parsed.query)
 
+            elif parsed.path == "/api/settings":
+                self.proxy_request("GET", catalog_url + "/setting")
+
             elif parsed.path == "/health":
                 self._send_json({"status": "ok"})
 
@@ -577,16 +813,52 @@ def make_handler(adapter_url):
                     404,
                 )
 
-        def proxy(self, suffix):
+        def do_PATCH(self):
+            if urlparse(self.path).path != "/api/settings":
+                self._send_json(
+                    {
+                        "status": "fail",
+                        "errorType": "not found",
+                    },
+                    404,
+                )
+                return
+
+            length = int(self.headers.get("Content-Length", "0"))
             try:
-                response = requests.get(
-                    adapter_url + suffix,
+                payload = json.loads(
+                    self.rfile.read(length).decode("utf-8")
+                )
+            except json.JSONDecodeError:
+                self._send_json(
+                    {
+                        "status": "fail",
+                        "errorType": "invalid json",
+                    },
+                    400,
+                )
+                return
+
+            self.proxy_request(
+                "PATCH",
+                catalog_url + "/setting",
+                payload,
+            )
+
+        def proxy(self, suffix):
+            self.proxy_request("GET", adapter_url + suffix)
+
+        def proxy_request(self, method, url, payload=None):
+            try:
+                response = requests.request(
+                    method,
+                    url,
+                    json=payload,
                     timeout=5,
                 )
-                response.raise_for_status()
-                self._send_json(response.json())
+                self._send_json(response.json(), response.status_code)
 
-            except requests.RequestException as exc:
+            except (requests.RequestException, ValueError) as exc:
                 self._send_json(
                     {
                         "status": "fail",
@@ -635,7 +907,11 @@ def run(config_path: str):
 
     print(f"[dashboard] ThingSpeak Adapter: {adapter_url}")
 
-    server = ThreadingHTTPServer((host, port), make_handler(adapter_url))
+    catalog_url = config["catalog_url"].rstrip("/")
+    server = ThreadingHTTPServer(
+        (host, port),
+        make_handler(adapter_url, catalog_url),
+    )
 
     print(f"[dashboard] running at http://{host}:{port}")
 

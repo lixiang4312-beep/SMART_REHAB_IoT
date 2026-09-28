@@ -28,6 +28,15 @@ class RegistryClient:
         response.raise_for_status()
         return response.json()
 
+    def update_setting(self, payload: Dict) -> Dict:
+        response = requests.patch(
+            f"{self.catalog_url}/setting",
+            json=payload,
+            timeout=5,
+        )
+        response.raise_for_status()
+        return response.json()
+
     def get_devices(self, device_type: Optional[str] = None) -> Dict:
         suffix = f"/devices/{device_type}" if device_type else "/devices"
         response = requests.get(f"{self.catalog_url}{suffix}", timeout=5)

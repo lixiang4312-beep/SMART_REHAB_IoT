@@ -95,6 +95,7 @@ python3 -m connector.raspberry_pi_connector --config configs/raspberry_pi_connec
 - The platform does not require ThingSpeak to run. The adapter writes local data to `data/timeseries.jsonl`.
 - ThingSpeak upload is disabled by default in `configs/thingspeak.json`.
 - Telegram is disabled by default. Use `configs/telegram.json.example` as a template.
+- Medication, reminder, and sleep schedules can be changed from the dashboard. User changes are stored in `data/user_settings.json` and survive Catalog restarts.
 - For a first prototype, the activity controller uses thresholds and short rolling windows instead of heavy machine learning. This is easier to validate on Raspberry Pi and can be extended later.
 
 More details:
