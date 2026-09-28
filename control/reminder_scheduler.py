@@ -45,7 +45,7 @@ class ReminderScheduler:
         """
         setting = self.registry.get_setting()
 
-        schedules = list(setting.get("time_based_schedules", []))
+        schedules = list(setting.get("medication_schedule", []))
         self.lead = setting.get("routine_reminder_lead_min", self.lead)
         self.late = setting.get("routine_reminder_late_min", self.late)
 
@@ -123,8 +123,10 @@ if __name__ == "__main__":
     parser.add_argument("--config", default="configs/controllers.json")
     args = parser.parse_args()
     service = ReminderScheduler(args.config)
+    service.start()
     try:
-        service.start()
+        while True:
+            time.sleep(1)
     except KeyboardInterrupt:
         pass
     finally:

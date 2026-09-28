@@ -19,6 +19,8 @@ class SleepController:
         self.window = deque()
         self.last_summary = 0
 
+        self.finalized_session_ids = set()
+
         self.night_schedule = dict(self.config.get("sleep_time_schedule", {
             "start" : "22:00",
             "end" : "7:00"
@@ -66,7 +68,12 @@ class SleepController:
     def start(self):
         self.register()
         self._load_catalog_sleep_settings()
-        self._fetch_historical_sleep_baseline()
+        # self._fetch_historical_sleep_baseline()
+
+        try:
+            self._load_sleep_history()
+        except Exception as exc:
+            print(f"[sleep] history unavailable: {exc}")
 
         self.client.start()
         self.client.subscribe(self.config["night_activity_topic"])
@@ -89,7 +96,7 @@ class SleepController:
             .rstrip("/")
         )
 
-    def _fetch_series(self, topic, limit=200):
+    def _fetch_series(self, topic, start_ts=None, end_ts=None):
         """
         Retrieve historical time-series data from
         ThingSpeak Adapter REST /series.
@@ -99,10 +106,17 @@ class SleepController:
         if not adapter_url:
             return []
 
-        query = urlencode({ # build query string for GET request
-            "topic": topic,
-            "limit": limit,
-        })
+        query_params = {
+            "topic" : topic
+        }
+
+        if start_ts is not None:
+            query_params["start_ts"] = start_ts
+
+        if end_ts is not None:
+            query_params["end_ts"] = end_ts
+
+        query = urlencode(query_params)
 
         url = f"{adapter_url}/series?{query}"
 
@@ -113,28 +127,28 @@ class SleepController:
 
         return result.get("data", [])
 
-    def _fetch_historical_sleep_baseline(self):
-        """
-        Calculate historical sleep baseline from previously stored sleep summaries.
-        """
-        rows = self._fetch_series(
-            self.config["sleep_summary_topic"], limit=50, )
+    # def _fetch_historical_sleep_baseline(self):
+    #     """
+    #     Calculate historical sleep baseline from previously stored sleep summaries.
+    #     """
+    #     rows = self._fetch_series(
+    #         self.config["sleep_summary_topic"], limit=50, )
 
-        scores = []
+    #     scores = []
 
-        for row in rows:
-            payload = row.get("payload", {})
+    #     for row in rows:
+    #         payload = row.get("payload", {})
 
-            score = payload.get(
-                "sleep_quality_score"
-            )
+    #         score = payload.get(
+    #             "sleep_quality_score"
+    #         )
 
-            scores.append(float(score))
+    #         scores.append(float(score))
 
-        if scores:
-            self.historical_baseline_score = (
-                sum(scores) / len(scores)
-            )
+    #     if scores:
+    #         self.historical_baseline_score = (
+    #             sum(scores) / len(scores)
+    #         )
 
     @staticmethod   # normal functions, without self, can be called without instance
     def _parse_schedule_time(value):
@@ -181,7 +195,7 @@ class SleepController:
             session_end = end_candidate
 
         start_minutes = start_hour * 60 + start_minute
-        end_minutes = end_hour * 6 + end_minute
+        end_minutes = end_hour * 60 + end_minute
         
         if start_minutes > end_minutes:
             # Overnight schedule, e.g. 22:00 -> 07:00.
@@ -209,11 +223,11 @@ class SleepController:
         """
         Retrieve raw night activity and keep only data belonging to the most recent completed sleep period.
         """
-        rows = self._fetch_series(self.config["night_activity_topic"], 
-                                  limit=5000)
-
         start_ts, end_ts = self._latest_completed_sleep_window(
             reference_timestamp)
+        
+        rows = self._fetch_series(self.config["night_activity_topic"], 
+                                  start_ts, end_ts)
 
         session = []
 
@@ -236,6 +250,36 @@ class SleepController:
         session.sort(key=lambda item: item[0])
         return session
 
+    def _load_sleep_history(self):
+        rows = self._fetch_series(topic=self.config["sleep_summary_topic"])
+
+        scores = []
+
+        for row in rows:
+            payload = row.get("payload", {})
+
+            if(payload.get("analysis_source", "") != "historical_completed_session"):
+                continue
+
+            session_id = payload.get("session_id")  # the default is None
+
+            if not session_id:
+                continue
+
+            score = payload.get("sleep_quality_score")
+
+            if score is None:
+                continue
+
+            if session_id in self.finalized_session_ids:
+                continue
+
+            scores.append(float(score))
+            self.finalized_session_ids.add(session_id)
+
+        if scores:
+            self.historical_baseline_score = sum(scores) / len(scores)
+
     @staticmethod
     def _format_schedule_value(value):
         if isinstance(value, (int, float)):
@@ -249,6 +293,7 @@ class SleepController:
         return text
 
     def notify(self, topic, payload):
+
         now = time.time()
         motion = int(payload.get("motion_count", 0))
         self.window.append((now, motion))
@@ -261,6 +306,12 @@ class SleepController:
             return
         self.last_summary = now
 
+        start_ts, end_ts = self._latest_completed_sleep_window(now)
+        session_id = f"{start_ts}--{end_ts}"
+
+        if session_id in self.finalized_session_ids:
+            return
+
         analysis_window = []
         try:
             analysis_window = (
@@ -271,34 +322,55 @@ class SleepController:
                 "Full-night history unavailable, " \
                 "using real-time buffer: {exc}"
             )
-
-        if len(analysis_window) < 2:
-            analysis_window = list(self.window)
-            data_source = "realtime_buffer"
-        else:
-            data_source = "historical_completed_session"
+        
+        #     analysis_window = list(self.window)
+        #     data_source = "realtime_buffer"
+        # else:
+        #     data_source = "historical_completed_session"
 
         movements = [value for _, value in analysis_window]
         if not movements:
             return
 
-        if len(analysis_window) >= 2:
-            sleep_duration_sec = analysis_window[-1][0] \
-                - analysis_window[0][0]
-        else:
-            sleep_duration_sec = 0
+        sleep_duration_sec = analysis_window[-1][0] - analysis_window[0][0]
+
+        expected_interval = self.config.get("night_activity_sample_interval_sec", 5)
+        planned_duration_sec = end_ts - start_ts
+        expected_samples = planned_duration_sec / expected_interval
+
+        if len(analysis_window) < expected_samples * 0.9:
+            return
+
+        if sleep_duration_sec < planned_duration_sec * 0.9:
+            return
+
+        # if len(analysis_window) >= 2:
+        #     sleep_duration_sec = analysis_window[-1][0] \
+        #         - analysis_window[0][0]
+        # else:
+        #     sleep_duration_sec = 0
 
         sleep_duration_hours = round(sleep_duration_sec / 3600.0, 4)
 
         if (self.historical_baseline_score< 75.0):
-            adaptive_threshold = max(4, 
-                                    self.awakening_motion_threshold- 2)
+            adaptive_threshold = max(4, self.awakening_motion_threshold- 2)
         else:
             adaptive_threshold = self.awakening_motion_threshold
 
         # movements = [value for _, value in self.window]
-        restlessness = sum(1 for value in movements 
-                           if value >= adaptive_threshold)
+        # restlessness = sum(1 for value in movements 
+        #                    if value >= adaptive_threshold)
+
+        restlessness = 0
+        high_motion_streak = 0
+
+        for motion in movements:
+            if motion >= adaptive_threshold:
+                high_motion_streak += 1
+                if high_motion_streak == 3:
+                    restlessness += 1
+            else:
+                high_motion_streak = 0
         
         avg_motion = round(sum(movements) / len(movements), 2)
         
@@ -306,22 +378,24 @@ class SleepController:
 
         baseline_deviation = round(score - self.historical_baseline_score, 1)
 
-        start_text = (self._format_schedule_value(
-            self.night_schedule["start"]))
+        # start_text = (self._format_schedule_value(
+        #     self.night_schedule["start"]))
 
-        end_text = ( self._format_schedule_value(
-            self.night_schedule["end"]))
+        # end_text = ( self._format_schedule_value(
+        #     self.night_schedules["end"]))
 
         self.client.publish(self.config["sleep_summary_topic"], {
             "patientId" : payload.get("patientId"),
+            "session_id" : session_id,
             "sleep_quality_score" : round(score, 1),
             "restlessness_events" : restlessness,
             "average_motion" : avg_motion,
             "sleep_duration_hours" : sleep_duration_hours,
-            "historical_baseline_deviation" : baseline_deviation,
-            "night_schedule_applied" : f"{start_text}-{end_text}",
-            "analysis_source" : data_source
+            # "historical_baseline_deviation" : baseline_deviation
+            "analysis_source" : "historical_completed_session"
         })
+
+        self.finalized_session_ids.add(session_id)
 
 
 if __name__ == "__main__":

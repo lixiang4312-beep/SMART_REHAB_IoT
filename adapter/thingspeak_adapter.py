@@ -43,22 +43,27 @@ class ThingSpeakAdapter:
         self.register()
         self.client.start() # connect to Mosquitto
         self.client.subscribe_many(self.config["summary_topics"])   # subscribe to those topics
+        self.client.subscribe_many(self.config["raw_topics"])
 
     def notify(self, topic, payload):
         self.store.append(topic, payload)   # local storage
-        self.upload_if_configured(topic, payload)
+        if topic in self.config["summary_topics"]:
+            self.upload_if_configured(topic, payload)
 
     def upload_if_configured(self, topic, payload):
         ts = self.config.get("thingspeak", {})
         if not ts.get("enabled"):
             return
+        
         channel_id = ts.get("channel_id")
         write_key = ts.get("write_api_key")
+
         if not channel_id or not write_key:
             return
         fields = self.map_fields(topic, payload)    # map the payload to the filed of thingspeak
         if not fields:
             return
+        
         min_interval = int(ts.get("min_upload_interval_sec", 16))
         now = time.time()
         if now - self.last_upload_at < min_interval:
@@ -100,12 +105,22 @@ class ThingSpeakAdapter:
             def do_GET(self):
                 parsed = urlparse(self.path)    # parse拆解 the URL like, parsed.path, parsed.query, parsed.fragment (?)
                 params = parse_qs(parsed.query) # query -> dict (= -> :)
+
                 if parsed.path == "/series":    # read from the local storage instead of thingspeak
                     topic = params.get("topic", [None])[0]  # only use the first topic
-                    limit = int(params.get("limit", [200])[0])  # the number of records to read, default 200
+                    limit = params.get("limit", [None])[0]  # the number of records to read, default 200
+                    start_ts = params.get("start_ts", [None])[0]
+                    end_ts = params.get("end_ts", [None])[0]
+
+                    if limit is not None:
+                        limit = int(limit)
+
+                    start_ts = float(start_ts) if start_ts is not None else None
+                    end_ts = float(end_ts) if end_ts is not None else None
+
                     self._send({
                         "status": "success", 
-                        "data": adapter.store.read(topic=topic, limit=limit)})
+                        "data": adapter.store.read(topic=topic, start_ts=start_ts, end_ts=end_ts, limit=limit)})
                 elif parsed.path == "/latest":
                     self._send({
                         "status": "success", 

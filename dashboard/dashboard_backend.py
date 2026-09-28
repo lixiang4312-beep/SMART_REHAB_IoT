@@ -332,7 +332,12 @@ HTML = """<!doctype html>
         accent: '#0f9488',
         value: p => p.status ? titleCase(p.status) : '--',
         detail: p => p.nearest_schedule ? `Nearest schedule ${p.nearest_schedule}` : 'Waiting for pillbox event',
-        status: p => p.status === 'delayed' ? ['warn', 'Delayed'] : ['normal', p.status ? 'Recorded' : 'Waiting'],
+        status: p => {
+          if (p.status === 'missed') return ['alert', 'Missed'];
+          if (p.status === 'delayed') return ['warn', 'Delayed'];
+          if (p.status === 'taken_after_missed') return ['warn', 'Taken Late'];
+          return ['normal', p.status ? 'Recorded' : 'Waiting'];
+        },
         sample: p => p.status === 'on_time' ? 1 : p.status === 'delayed' ? 0 : null
       }
     ];

@@ -22,7 +22,7 @@ class JsonlStore:
         with self.path.open("a", encoding="utf-8") as fh:   # "a" -> can create the file if it doesn't exist
             fh.write(json.dumps(record) + "\n") # dict -> JSON string, add a newline for each record
 
-    def read(self, topic: Optional[str] = None, limit: int = 200) -> List[Dict]:
+    def read(self, topic: Optional[str] = None, start_ts = None, end_ts = None, limit=None) -> List[Dict]:
         if not self.path.exists():
             return []
         rows = []
@@ -32,12 +32,36 @@ class JsonlStore:
                     row = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                if topic is None or row.get("topic") == topic:
-                    rows.append(row)
-        return rows[-limit:]    # lastest first
+
+                if topic is not None and row.get("topic") != topic:
+                    continue
+
+                timestamp = row.get("timestamp")
+
+                if timestamp is None:
+                    continue
+
+                timestamp = float(timestamp)
+
+                if start_ts is not None and timestamp < start_ts:
+                    continue
+
+                if end_ts is not None and timestamp > end_ts:
+                    continue
+
+                rows.append(row)
+
+        return rows[-limit:] if limit is not None else rows
 
     def latest_by_topic(self) -> Dict[str, Dict]:
         latest = {}
-        for row in self.read(limit=5000):
-            latest[row["topic"]] = row
+        for row in self.read():
+            topic = row.get("topic")
+            current = latest.get(topic)
+
+            if (
+                current is None
+                or float(row["timestamp"]) >= float(current["timestamp"])
+            ):
+                latest[topic] = row
         return latest

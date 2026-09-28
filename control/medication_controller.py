@@ -30,6 +30,8 @@ class MedicationController:
         self._stop = threading.Event()
         self._schedule_thread = None
 
+        self._state_lock = threading.Lock()
+
         mqtt_conf = self.config["mqtt"]
         self.client = MQTTClient(
             "medication_controller", 
@@ -69,7 +71,8 @@ class MedicationController:
         self.client.start()
         self.client.subscribe(self.config["pillbox_topic"])
 
-        self.publish_missed_if_needed(datetime.now())
+        with self._state_lock:
+            self.publish_missed_if_needed(datetime.now())
 
         self._schedule_thread = threading.Thread(target=self.schedule_loop, daemon=True)
         self._schedule_thread.start()
@@ -83,52 +86,86 @@ class MedicationController:
 
     def schedule_loop(self):
         while not self._stop.wait(int(self.config.get("schedule_check_interval_sec", 30))):
-            self.publish_missed_if_needed(datetime.now())
+            with self._state_lock:
+                self.publish_missed_if_needed(datetime.now())
 
     def notify(self, topic, payload):
         if payload.get("event") != "open":  # depend on the status of the pillbox
             return
-        now = datetime.fromtimestamp(payload.get("timestamp", time.time()))
-        self.publish_missed_if_needed(now)
-        self.events.append(now)
 
-        status, scheduled = self.classify(now)
-        if scheduled:
-            self.taken_schedules[self.schedule_key(now, scheduled)] = status
+        try:
+            timestamp = float(payload.get("timestamp") or time.time())
+        except (TypeError, ValueError):
+            return
+
+        now = datetime.fromtimestamp(timestamp)
+
+        with self._state_lock:
+
+            self.publish_missed_if_needed(now)
+            self.events.append(now)
+
+            status, scheduled = self.classify(now)
+            if status is None:
+                return 
+            
+            elif scheduled and status != "taken_after_missed":
+                self.taken_schedules[self.schedule_key(now, scheduled)] = status
+
+            adherence = self.adherence()
 
         self.client.publish(self.config["medication_summary_topic"], {
-            "patientId": payload.get("patientId"),
+            "patientId": self.patient_id,
             "event": "pillbox_open",
+            "timestamp": now.timestamp(),
+            "schedule_id": (self.schedule_key(now, scheduled)
+                            if scheduled else None),
             "status": status,
             "nearest_schedule": scheduled,
-            "adherence": self.adherence(),
+            "adherence": adherence,
         })
 
         if status in {"delayed", "missed"}:
             self.client.publish(self.config["medication_alert_topic"], {
-                "patientId": payload.get("patientId"),
+                "patientId": self.patient_id,
+                "timestamp": now.timestamp(),
+                "schedule_id": self.schedule_key(now, scheduled),
                 "severity": "medium",
                 "kind": "medication",
                 "message": f"Medication {status} for schedule {scheduled}",
             })
 
     def classify(self, actual_time):
-        allowed = int(self.config.get("medication_allowed_delay_min", 30))
+        allowed = int(self.config.get("medication_on_time_window_min", 30))
+        missed = int(self.config.get("medication_missed_after_min", 120))
+
         best = None
         best_delta = None
         for scheduled in self.medication_schedule:
             hour, minute = [int(x) for x in scheduled.split(":")]
             scheduled_time = actual_time.replace(hour=hour, minute=minute, second=0, microsecond=0)
-            delta_min = abs((actual_time - scheduled_time).total_seconds()) / 60
-            if best_delta is None or delta_min < best_delta:
+
+            delta_min = (actual_time - scheduled_time).total_seconds() / 60
+
+            if best_delta is None or abs(delta_min) < abs(best_delta):
                 best = scheduled
                 best_delta = delta_min
-        if best_delta is None:
-            return "unscheduled", ""
-        return ("on_time" if best_delta <= allowed else "delayed", best)
+        
+        key = self.schedule_key(actual_time, best)
+        if key in self.missed_schedules:
+            return ("taken_after_missed", best)
+
+        if key in self.taken_schedules.keys():
+            return (None, None)
+        if (best_delta <= allowed and best_delta >= -allowed):
+            return ("on_time", best) 
+        elif (best_delta > allowed and best_delta < missed):
+            return ("delayed", best)
+        else:
+            return ("unscheduled", "")
 
     def publish_missed_if_needed(self, now):
-        allowed = int(self.config.get("medication_allowed_delay_min", 30))
+        allowed = int(self.config.get("medication_missed_after_min", 120))
 
         for scheduled in self.medication_schedule:
             scheduled_time = self.scheduled_datetime(now, scheduled)
@@ -139,11 +176,14 @@ class MedicationController:
             if key in self.taken_schedules or key in self.missed_schedules:
                 continue
 
-            if now > scheduled_time + timedelta(minutes=allowed):
+            if now >= scheduled_time + timedelta(minutes=allowed):
+
                 self.missed_schedules.add(key)
                 self.client.publish(self.config["medication_alert_topic"], 
                 {
                     "patientId": self.patient_id,
+                    "timestamp": now.timestamp(),
+                    "schedule_id": self.schedule_key(now, scheduled),
                     "severity": "medium",
                     "kind": "medication",
                     "message": f"Medication missed for schedule {scheduled}",
@@ -152,6 +192,8 @@ class MedicationController:
                 self.client.publish(self.config["medication_summary_topic"], 
                 {
                     "patientId": self.patient_id,
+                    "timestamp": now.timestamp(),
+                    "schedule_id": self.schedule_key(now, scheduled),
                     "event": "schedule_missed",
                     "status": "missed",
                     "nearest_schedule": scheduled,

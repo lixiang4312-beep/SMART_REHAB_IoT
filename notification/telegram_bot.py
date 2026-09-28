@@ -188,7 +188,7 @@ class TelegramNotifier:
                 f"Medication: "
                 f"{payload.get('status', 'unknown')}, "
                 f"adherence "
-                f"{payload.get('adherence_rate_percent', '--')}%"
+                f"{payload.get('adherence', {}).get('on_time_rate')}"
             )
 
         return ""

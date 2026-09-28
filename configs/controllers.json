@@ -32,9 +32,11 @@
   "sleep_window_sec": 300,
   "sleep_summary_interval_sec": 60,
   "awakening_motion_threshold": 8,
-  "medication_schedule": ["08:00", "20:00"],
-  "medication_allowed_delay_min": 30,
+  "medication_schedule": ["08:00", "13:00","20:00"],
+  "medication_on_time_window_min":30,
+  "medication_missed_after_min": 120,
   "schedule_check_interval_sec": 30,
   "routine_reminder_lead_min": 5,
-  "routine_reminder_late_min": 5
+  "routine_reminder_late_min": 5,
+  "night_activity_sample_interval_sec": 5
 }

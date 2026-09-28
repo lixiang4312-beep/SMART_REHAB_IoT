@@ -18,6 +18,7 @@ class ActivityController:
         self.registry = RegistryClient(self.config["catalog_url"])  # 
         self.window = deque()   # double-ended queue
         self.inactive_since = None
+        self.target_activity_level = None
 
         # adaptive activity level based on patient profile, e.g., elderly, average, athlete
         self.patient_profile = "Average"
